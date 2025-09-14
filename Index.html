@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cámara con Reconocimiento de Voz</title>
+</head>
+<body>
+    <h1>Cámara Web con Reconocimiento de Voz</h1>
+    
+    <div>
+        <h2>Vista de la Cámara:</h2>
+        <video id="video" width="320" height="240" autoplay></video>
+    </div>
+    
+    <div>
+        <h2>Foto Capturada:</h2>
+        <canvas id="canvas" width="320" height="240"></canvas>
+    </div>
+    
+    <div>
+        <button id="captureBtn" disabled>Capturar Foto</button>
+        <button id="downloadBtn" disabled>Descargar Foto</button>
+    </div>
+    
+    <script>
+        let video = document.getElementById('video');
+        let canvas = document.getElementById('canvas');
+        let ctx = canvas.getContext('2d');
+        let captureBtn = document.getElementById('captureBtn');
+        let downloadBtn = document.getElementById('downloadBtn');
+        let stream = null;
+        let recognition = null;
+
+        window.addEventListener('load', () => {
+            initializeApp();
+        });
+
+        function initializeApp() {
+            Promise.all([
+                startCamera(),
+                startVoiceRecognition()
+            ])
+            .then(() => {
+                captureBtn.disabled = false;
+            })
+            .catch(error => {
+                console.error('Error al inicializar aplicación:', error);
+            });
+        }
+
+        function startCamera() {
+            return new Promise((resolve, reject) => {
+                navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 320, height: 240 },
+                    audio: false 
+                })
+                .then(mediaStream => {
+                    stream = mediaStream;
+                    video.srcObject = stream;
+                    resolve(mediaStream);
+                })
+                .catch(error => {
+                    console.error('Error al acceder a la cámara:', error);
+                    reject(error);
+                });
+            });
+        }
+
+        function capturePhoto() {
+            return new Promise((resolve, reject) => {
+                try {
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    downloadBtn.disabled = false;
+                    canvas.toBlob(blob => {
+                        resolve(blob);
+                    }, 'image/png');
+                } catch (error) {
+                    reject(error);
+                }
+            });
+        }
+
+        function downloadPhoto() {
+            return new Promise((resolve, reject) => {
+                try {
+                    canvas.toBlob(blob => {
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `foto_${new Date().getTime()}.png`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                        resolve();
+                    }, 'image/png');
+                } catch (error) {
+                    reject(error);
+                }
+            });
+        }
+
+        function startVoiceRecognition() {
+            return new Promise((resolve, reject) => {
+                if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                    reject(new Error('Reconocimiento de voz no soportado'));
+                    return;
+                }
+
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                recognition = new SpeechRecognition();
+                
+                recognition.lang = 'es-ES';
+                recognition.continuous = true;
+                recognition.interimResults = false;
+
+                recognition.onresult = (event) => {
+                    const lastResult = event.results[event.results.length - 1];
+                    const transcript = lastResult[0].transcript.toLowerCase().trim();
+                    if (transcript.includes('foto')) {
+                        capturePhoto();
+                    }
+                };
+
+                recognition.onerror = (event) => {
+                    console.error('Error en reconocimiento:', event.error);
+                    reject(event.error);
+                };
+
+                recognition.onend = () => {
+                    setTimeout(() => {
+                        if (recognition) {
+                            recognition.start();
+                        }
+                    }, 1000);
+                };
+
+                recognition.start();
+                resolve(recognition);
+            });
+        }
+
+        captureBtn.addEventListener('click', () => {
+            capturePhoto().catch(error => {
+                console.error('Error al capturar foto:', error);
+            });
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            downloadPhoto().catch(error => {
+                console.error('Error al descargar foto:', error);
+            });
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            if (recognition) {
+                recognition.stop();
+            }
+        });
+    </script>
+</body>
+</html>
